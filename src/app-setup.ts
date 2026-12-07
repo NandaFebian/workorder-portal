@@ -4,6 +4,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { ValidationError } from 'class-validator';
+import helmet from 'helmet';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter';
 
@@ -64,17 +65,24 @@ export function setupApp(app: INestApplication) {
     }),
   );
 
+  // The API authenticates with a bearer header, not cookies. Browsers refuse
+  // `credentials` together with a `*` origin, so credentials are only enabled
+  // for an explicit origin list.
   const corsAllowedOrigins = process.env.CORS_ALLOWED_ORIGINS;
-  const origin =
+  const explicitOrigins =
     corsAllowedOrigins && corsAllowedOrigins !== '*'
       ? corsAllowedOrigins.split(',').map((o) => o.trim())
-      : '*';
+      : null;
 
   app.enableCors({
-    origin,
+    origin: explicitOrigins ?? '*',
     methods: 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-    credentials: true,
+    credentials: explicitOrigins !== null,
   });
+
+  // Security headers. Cross-origin resource policy stays open because the web
+  // client is served from a different origin than this API.
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 
   app.useGlobalInterceptors(new ResponseInterceptor());
   app.useGlobalFilters(new HttpExceptionFilter());

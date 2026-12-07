@@ -4,8 +4,8 @@ const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12; // GCM standard IV length is 12 bytes
 
 function getEncryptionKey(): Buffer {
-  const rawKey =
-    process.env.ENCRYPTION_KEY || 'default_dev_encryption_secret_key_32_bytes';
+  const rawKey = process.env.ENCRYPTION_KEY;
+  if (!rawKey) throw new Error('ENCRYPTION_KEY is not set');
   return crypto.createHash('sha256').update(rawKey).digest();
 }
 

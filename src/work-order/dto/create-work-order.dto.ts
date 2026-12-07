@@ -1,8 +1,23 @@
+import { IsEnum, IsMongoId, IsOptional, IsString } from 'class-validator';
+import { ApprovalAccessType } from 'src/common/enums/approval-access-type.enum';
+
 export class CreateWorkOrderDto {
-  serviceRequestId: string;
+  @IsMongoId()
   serviceId: string;
-  description?: string;
-  priority?: string; // low, medium, high
-  workOrderApprovalAccessType?: string;
-  workReportApprovalAccessType?: string;
+
+  @IsOptional()
+  @IsMongoId()
+  serviceRequestId?: string;
+
+  @IsOptional()
+  @IsString()
+  configId?: string;
+
+  @IsOptional()
+  @IsEnum(ApprovalAccessType)
+  workOrderApprovalAccessType?: ApprovalAccessType;
+
+  @IsOptional()
+  @IsEnum(ApprovalAccessType)
+  workReportApprovalAccessType?: ApprovalAccessType;
 }

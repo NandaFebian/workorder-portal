@@ -15,6 +15,7 @@ import { AuthenticatedUser } from 'src/auth/interfaces/authenticated-user.interf
 import { FormsService } from 'src/form/form.service';
 import { UsersService } from 'src/users/users.service';
 import { AssignStaffDto } from './dto/assign-staff.dto';
+import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { WorkOrderFilterDto } from './dto/work-order-filter.dto';
 import { CreateSubmissionsDto } from './dto/create-submissions.dto';
 import {
@@ -276,71 +277,50 @@ export class WorkOrderService {
       .exec();
   }
 
-  async create(createWorkOrderDto: any, user: AuthenticatedUser): Promise<any> {
+  async create(
+    createWorkOrderDto: CreateWorkOrderDto,
+    user: AuthenticatedUser,
+  ): Promise<any> {
     if (!user.company?._id) {
       throw new ForbiddenException('User company information is missing');
     }
 
-    if (createWorkOrderDto.staffPIC || createWorkOrderDto.assignedStaff) {
-      await this._validateStaffRequirement(createWorkOrderDto);
+    // Both references must belong to the caller's company.
+    const svcModel = this.workOrderModel.db.model('Service');
+    const svc = await svcModel.findOne({
+      _id: createWorkOrderDto.serviceId,
+      companyId: user.company._id,
+      deletedAt: null,
+    });
+    if (!svc) throw new NotFoundException('Service not found');
+
+    if (createWorkOrderDto.serviceRequestId) {
+      await this.serviceRequestService.findOneInternal(
+        createWorkOrderDto.serviceRequestId,
+        user,
+      );
     }
 
-    let serviceId = createWorkOrderDto.serviceId;
-    if (serviceId) {
-      const svcModel = this.workOrderModel.db.model('Service');
-      const svc = await svcModel.findOne({ _id: serviceId, deletedAt: null });
-      if (svc) {
-        const latestSvc = await svcModel
-          .findOne({ serviceKey: svc.serviceKey })
-          .sort({ __v: -1 });
-        if (latestSvc && latestSvc.deletedAt === null && latestSvc.isActive) {
-          serviceId = latestSvc._id;
-        } else if (
-          latestSvc &&
-          (latestSvc.deletedAt !== null || !latestSvc.isActive)
-        ) {
-          throw new BadRequestException(
-            'Layanan ini sudah dihapus atau sedang tidak aktif.',
-          );
-        }
-      }
-    }
-
-    let workOrderFormId = createWorkOrderDto.workOrderFormId;
-    if (workOrderFormId) {
-      try {
-        const f = await this.formsService.findTemplateById(
-          workOrderFormId.toString(),
-        );
-        if (f) {
-          const latestF = await this.formsService.findLatestTemplateByKey(
-            f.formKey,
-          );
-          if (latestF) workOrderFormId = latestF._id;
-        }
-      } catch {}
-    }
-
-    let reportFormId = createWorkOrderDto.reportFormId;
-    if (reportFormId) {
-      try {
-        const f = await this.formsService.findTemplateById(
-          reportFormId.toString(),
-        );
-        if (f) {
-          const latestF = await this.formsService.findLatestTemplateByKey(
-            f.formKey,
-          );
-          if (latestF) reportFormId = latestF._id;
-        }
-      } catch {}
+    let serviceId = svc._id;
+    const latestSvc = await svcModel
+      .findOne({ serviceKey: svc.serviceKey, companyId: user.company._id })
+      .sort({ __v: -1 });
+    if (latestSvc && latestSvc.deletedAt === null && latestSvc.isActive) {
+      serviceId = latestSvc._id;
+    } else if (latestSvc) {
+      throw new BadRequestException(
+        'Layanan ini sudah dihapus atau sedang tidak aktif.',
+      );
     }
 
     const newWorkOrder = new this.workOrderModel({
-      ...createWorkOrderDto,
+      serviceRequestId: createWorkOrderDto.serviceRequestId ?? null,
+      configId: createWorkOrderDto.configId ?? null,
+      workOrderApprovalAccessType:
+        createWorkOrderDto.workOrderApprovalAccessType,
+      workReportApprovalAccessType:
+        createWorkOrderDto.workReportApprovalAccessType,
       serviceId,
-      workOrderFormId,
-      reportFormId,
       code: `WO-${generateCode()}`,
       companyId: user.company._id,
       createdBy: user._id,
@@ -828,74 +808,6 @@ export class WorkOrderService {
     return { data: transformed, meta };
   }
 
-  async updateStatus(
-    id: string,
-    updateStatusDto: any,
-    user: AuthenticatedUser,
-  ): Promise<any> {
-    if (!user.company?._id)
-      throw new ForbiddenException('User company information is missing');
-
-    const wo = await this.workOrderModel
-      .findOne({
-        _id: id,
-        companyId: user.company._id,
-        deletedAt: null,
-      })
-      .populate('serviceId');
-    if (!wo) throw new NotFoundException('Work Order not found');
-    this._checkServiceActive(wo);
-
-    const now = new Date();
-    wo.status = updateStatusDto.status;
-
-    switch (updateStatusDto.status) {
-      case WorkOrderStatus.DRAFTED:
-        if (!wo.draftedAt) wo.draftedAt = now;
-        break;
-      case WorkOrderStatus.SENT:
-        if (!wo.sentAt) wo.sentAt = now;
-        break;
-      case WorkOrderStatus.APPROVED:
-        if (!wo.approvedAt) wo.approvedAt = now;
-        break;
-      case WorkOrderStatus.REJECTED:
-        if (!wo.rejectedAt) wo.rejectedAt = now;
-        break;
-      case WorkOrderStatus.ON_PROGRESS:
-        if (!wo.startedAt) wo.startedAt = now;
-        break;
-      case WorkOrderStatus.COMPLETED:
-        if (!wo.completedAt) wo.completedAt = now;
-        break;
-      case WorkOrderStatus.FAILED:
-        if (!wo.failedAt) wo.failedAt = now;
-        break;
-      case WorkOrderStatus.CANCELLED:
-        if (!wo.cancelledAt) wo.cancelledAt = now;
-        break;
-    }
-
-    await wo.save();
-
-    if (wo.serviceRequestId) {
-      await this._checkAndUpdateSRStatus(wo.serviceRequestId.toString());
-    }
-
-    // Notify authorized managers about the status update
-    const statusLabel = StatusTranslator.translateWOStatus(
-      updateStatusDto.status,
-    );
-    await this._notifyAuthorizedManagers(
-      wo,
-      'Status Perintah Kerja Diperbarui',
-      `Status Perintah Kerja (${wo.code}) telah diperbarui menjadi: ${statusLabel}.`,
-      updateStatusDto.status,
-    );
-
-    return this.findOneInternal(id, user);
-  }
-
   async assignStaff(
     id: string,
     assignStaffDto: AssignStaffDto,
@@ -1159,10 +1071,7 @@ export class WorkOrderService {
   }
 
   async approve(id: string, user: AuthenticatedUser): Promise<any> {
-    const wo = await this.workOrderModel
-      .findOne({ _id: id, deletedAt: null })
-      .populate('serviceId');
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
     this._checkServiceActive(wo);
 
     if (wo.status !== WorkOrderStatus.SENT) {
@@ -1189,10 +1098,7 @@ export class WorkOrderService {
   }
 
   async reject(id: string, user: AuthenticatedUser): Promise<any> {
-    const wo = await this.workOrderModel
-      .findOne({ _id: id, deletedAt: null })
-      .populate('serviceId');
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
     this._checkServiceActive(wo);
 
     if (wo.status !== WorkOrderStatus.SENT) {
@@ -1218,10 +1124,7 @@ export class WorkOrderService {
   }
 
   async recreate(id: string, user: AuthenticatedUser): Promise<any> {
-    const wo = await this.workOrderModel
-      .findOne({ _id: id, deletedAt: null })
-      .populate('serviceId');
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
     this._checkServiceActive(wo);
 
     this._checkOwnership(wo, user);
@@ -1275,10 +1178,7 @@ export class WorkOrderService {
   }
 
   async cancel(id: string, user: AuthenticatedUser): Promise<any> {
-    const wo = await this.workOrderModel
-      .findOne({ _id: id, deletedAt: null })
-      .populate('serviceId');
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
     this._checkServiceActive(wo);
 
     this._checkOwnership(wo, user);
@@ -1385,10 +1285,7 @@ export class WorkOrderService {
   }
 
   async start(id: string, user: AuthenticatedUser): Promise<any> {
-    const wo = await this.workOrderModel
-      .findOne({ _id: id, deletedAt: null })
-      .populate('serviceId');
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
     this._checkServiceActive(wo);
 
     if (wo.status !== WorkOrderStatus.APPROVED)
@@ -1472,8 +1369,7 @@ export class WorkOrderService {
     issue: string | null,
     user: AuthenticatedUser,
   ): Promise<any> {
-    const wo = await this.workOrderModel.findOne({ _id: id, deletedAt: null });
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
 
     this._checkOwnership(wo, user);
     if (wo.status !== WorkOrderStatus.ON_PROGRESS)
@@ -1510,8 +1406,7 @@ export class WorkOrderService {
   }
 
   async fail(id: string, issue: string, user: AuthenticatedUser): Promise<any> {
-    const wo = await this.workOrderModel.findOne({ _id: id, deletedAt: null });
-    if (!wo) throw new NotFoundException('Work Order not found');
+    const wo = await this._findOwnedWorkOrder(id, user);
 
     this._checkOwnership(wo, user);
     if (wo.status !== WorkOrderStatus.ON_PROGRESS)
@@ -1721,6 +1616,26 @@ export class WorkOrderService {
     return { report: reportData, meta: woResult.meta };
   }
 
+  /**
+   * Loads a work order that belongs to the caller's company, with its service populated.
+   * A work order of another company is reported as not found, so its existence is not leaked.
+   */
+  private async _findOwnedWorkOrder(
+    id: string,
+    user: AuthenticatedUser,
+  ): Promise<WorkOrderDocument> {
+    if (!user.company?._id)
+      throw new ForbiddenException('User company information is missing');
+    if (!Types.ObjectId.isValid(id))
+      throw new NotFoundException('Work Order not found');
+
+    const wo = await this.workOrderModel
+      .findOne({ _id: id, companyId: user.company._id, deletedAt: null })
+      .populate('serviceId');
+    if (!wo) throw new NotFoundException('Work Order not found');
+    return wo;
+  }
+
   private _checkOwnership(wo: any, user: AuthenticatedUser) {
     if (user.role === Role.CompanyOwner) return;
 
@@ -1747,9 +1662,15 @@ export class WorkOrderService {
     const isCreator =
       wo.createdBy && wo.createdBy.toString() === user._id.toString();
     if (isCreator) return;
-    const isManagerWithRights =
-      user.role === Role.CompanyManager && (!wo.createdBy || isCreator);
-    if (isManagerWithRights) return;
+    // A manager may also act on a work order the system generated.
+    if (user.role === Role.CompanyManager && !wo.createdBy) return;
+
+    if (wo.workOrderApprovalAccessType === ApprovalAccessType.MANAGER) {
+      if (user.role === Role.CompanyManager) return;
+      throw new ForbiddenException(
+        'Hanya Manajer yang dapat melakukan aksi ini',
+      );
+    }
 
     if (wo.workOrderApprovalAccessType === ApprovalAccessType.STAFF_PIC) {
       const isPIC =
@@ -1778,6 +1699,9 @@ export class WorkOrderService {
       }
       return;
     }
+
+    // Unknown or missing access type: deny rather than allow.
+    throw new ForbiddenException('Anda tidak berhak melakukan aksi ini');
   }
 
   private _checkApprovalRequiresManual(wo: any) {

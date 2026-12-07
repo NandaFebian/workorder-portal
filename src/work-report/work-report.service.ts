@@ -64,6 +64,29 @@ export class WorkReportService {
     return this._hydrateReport(report, null);
   }
 
+  async findOneForCompany(id: string, user: AuthenticatedUser): Promise<any> {
+    const report = await this._findOwnedReport(id, user);
+    await report.populate('approvedBy', 'name email role');
+    return this._hydrateReport(report, user);
+  }
+
+  /**
+   * Loads a work report that belongs to the caller's company.
+   * A report of another company is reported as not found, so its existence is not leaked.
+   */
+  private async _findOwnedReport(
+    id: string,
+    user: AuthenticatedUser,
+  ): Promise<WorkReportDocument> {
+    if (!Types.ObjectId.isValid(id) || !user?.company?._id)
+      throw new NotFoundException('Work Report not found');
+    const report = await this.workReportModel
+      .findOne({ _id: id, companyId: user.company._id })
+      .exec();
+    if (!report) throw new NotFoundException('Work Report not found');
+    return report;
+  }
+
   async findOneQuietlyByWorkOrderId(
     workOrderId: string,
   ): Promise<WorkReportDocument | null> {
@@ -309,12 +332,8 @@ export class WorkReportService {
   }
 
   async markAsSent(id: string, user: AuthenticatedUser): Promise<any> {
-    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Invalid ID');
-    const report = await this.workReportModel
-      .findOne({ _id: id })
-      .populate('workOrderId')
-      .exec();
-    if (!report) throw new NotFoundException('Work Report not found');
+    const report = await this._findOwnedReport(id, user);
+    await report.populate('workOrderId');
 
     if (
       report.status !== WorkReportStatus.ON_PROGRESS &&
@@ -420,9 +439,7 @@ export class WorkReportService {
   }
 
   async approve(id: string, user: AuthenticatedUser): Promise<any> {
-    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Invalid ID');
-    const report = await this.workReportModel.findOne({ _id: id }).exec();
-    if (!report) throw new NotFoundException('Work Report not found');
+    const report = await this._findOwnedReport(id, user);
 
     if (report.status !== WorkReportStatus.SUBMITTED) {
       throw new BadRequestException(
@@ -474,9 +491,7 @@ export class WorkReportService {
   }
 
   async reject(id: string, user: AuthenticatedUser): Promise<any> {
-    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Invalid ID');
-    const report = await this.workReportModel.findOne({ _id: id }).exec();
-    if (!report) throw new NotFoundException('Work Report not found');
+    const report = await this._findOwnedReport(id, user);
 
     if (report.status !== WorkReportStatus.SUBMITTED) {
       throw new BadRequestException('Only submitted report can be rejected');
@@ -523,16 +538,7 @@ export class WorkReportService {
   }
 
   async remove(id: string, user: AuthenticatedUser): Promise<any> {
-    if (!Types.ObjectId.isValid(id)) throw new NotFoundException('Invalid ID');
-    const report = await this.workReportModel.findOne({ _id: id }).exec();
-    if (!report) throw new NotFoundException('Work Report not found');
-
-    if (
-      !user?.company?._id ||
-      user.company._id.toString() !== report.companyId.toString()
-    ) {
-      throw new NotFoundException('Work Report not found');
-    }
+    const report = await this._findOwnedReport(id, user);
 
     // Capture full detail before deletion
     const reportDetail = await this._hydrateReport(report, user);

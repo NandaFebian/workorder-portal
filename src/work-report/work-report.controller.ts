@@ -2,7 +2,6 @@ import {
   Controller,
   Get,
   Post,
-  Put,
   Delete,
   Patch,
   Body,
@@ -12,8 +11,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { WorkReportService } from './work-report.service';
-import { CreateWorkReportDto } from './dto/create-work-report.dto';
-import { UpdateWorkReportDto } from './dto/update-work-report.dto';
 import { SubmitWorkReportFormDto } from './dto/submit-work-report-form.dto';
 import { AuthGuard } from 'src/auth/guards/auth.guard';
 import { ResponseUtil } from 'src/common/utils/response.util';
@@ -30,37 +27,16 @@ export class WorkReportController {
   constructor(private readonly workReportService: WorkReportService) {}
 
   // GET {{base_url}}/workreports/{{id}}
+  // Reports are created together with their work order and change state only
+  // through the lifecycle endpoints below, so there is no generic create/update route.
   @Get(':id')
+  @UseGuards(RolesGuard)
+  @Roles(Role.CompanyOwner, Role.CompanyManager, Role.CompanyStaff)
   @HttpCode(HttpStatus.OK)
-  async findOne(@Param('id') id: string) {
-    const data = await this.workReportService.findOne(id);
+  async findOne(@Param('id') id: string, @GetUser() user: AuthenticatedUser) {
+    const data = await this.workReportService.findOneForCompany(id, user);
     return {
       message: 'Work report retrieved successfully',
-      data,
-    };
-  }
-
-  // POST {{base_url}}/workreports (Manual Creation jika diperlukan)
-  @Post()
-  @HttpCode(HttpStatus.CREATED)
-  async create(@Body() createDto: CreateWorkReportDto) {
-    const data = await this.workReportService.create(createDto);
-    return {
-      message: 'Work report created successfully',
-      data,
-    };
-  }
-
-  // PUT {{base_url}}/workreports/{{id}}
-  @Put(':id')
-  @HttpCode(HttpStatus.OK)
-  async update(
-    @Param('id') id: string,
-    @Body() updateDto: UpdateWorkReportDto,
-  ) {
-    const data = await this.workReportService.update(id, updateDto);
-    return {
-      message: 'Work report updated successfully',
       data,
     };
   }

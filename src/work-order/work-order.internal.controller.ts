@@ -21,7 +21,6 @@ import { GetUser } from 'src/common/decorators/get-user.decorator';
 import { AuthenticatedUser } from 'src/auth/interfaces/authenticated-user.interface';
 import { CreateWorkOrderDto } from './dto/create-work-order.dto';
 import { UpdateWorkOrderDto } from './dto/update-work-order.dto';
-import { UpdateWorkOrderStatusDto } from './dto/update-work-order-status.dto';
 import { AssignStaffDto } from './dto/assign-staff.dto';
 import { WorkOrderFilterDto } from './dto/work-order-filter.dto';
 import { CreateSubmissionsDto } from './dto/create-submissions.dto';
@@ -87,25 +86,6 @@ export class WorkOrderInternalController {
     );
     return ResponseUtil.success(
       'Work Order updated successfully',
-      result.data,
-      result.meta,
-    );
-  }
-
-  @Patch(':id/status')
-  @HttpCode(HttpStatus.OK)
-  async updateStatus(
-    @Param('id') id: string,
-    @Body() updateStatusDto: UpdateWorkOrderStatusDto,
-    @GetUser() user: AuthenticatedUser,
-  ) {
-    const result = await this.workOrderService.updateStatus(
-      id,
-      updateStatusDto,
-      user,
-    );
-    return ResponseUtil.success(
-      'Work Order status updated successfully',
       result.data,
       result.meta,
     );

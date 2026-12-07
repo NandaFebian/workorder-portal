@@ -20,6 +20,9 @@ import { MailService } from '../mail/mail.service';
 import { hashOtp } from '../common/utils/otp.util';
 import { encrypt } from '../common/utils/crypto.util';
 
+// crypto.util refuses to run without a key; unit tests use a throwaway one.
+process.env.ENCRYPTION_KEY ??= 'unit-test-encryption-key';
+
 // Auto-mock bcrypt so `jest.spyOn(bcrypt, 'compare')` in the login tests can
 // redefine it (the real module export is non-configurable).
 jest.mock('bcrypt');

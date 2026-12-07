@@ -18,6 +18,7 @@ import { Types } from 'mongoose';
 import { ServicesInternalService } from './services.internal.service';
 import { CreateServiceDto } from './dto/create-service.dto';
 import { UpdateServiceDto } from './dto/update-service.dto';
+import { CreateManualWorkOrderDto } from './dto/create-manual-work-order.dto';
 import { AuthGuard } from '../auth/guards/auth.guard';
 import { GetUser } from '../common/decorators/get-user.decorator';
 import type { AuthenticatedUser } from 'src/auth/interfaces/authenticated-user.interface';
@@ -91,10 +92,16 @@ export class ServicesController {
   @Roles(Role.CompanyOwner, Role.CompanyManager)
   async createWorkOrder(
     @Param('serviceId') serviceId: string,
-    @Body() body: any,
+    @Body() createWorkOrderDto: CreateManualWorkOrderDto,
     @GetUser() user: AuthenticatedUser,
   ) {
-    const createWorkOrderDto = { ...body, serviceId };
+    // Throws unless the service request belongs to the caller's company.
+    if (createWorkOrderDto.serviceRequestId) {
+      await this.csrService.findOneInternal(
+        createWorkOrderDto.serviceRequestId,
+        user,
+      );
+    }
 
     // In WorkOrderService, create internal will fetch the service definition
     // and extract the configuration needed to auto-build the WO and Report.
@@ -132,7 +139,6 @@ export class ServicesController {
           createdBy: user._id,
           draftingWorkOrderType: serviceData.draftingWorkOrderType ?? 'manual',
           showReportToRequester: config.showReportToRequester ?? false,
-          ...createWorkOrderDto,
         });
       }),
     );

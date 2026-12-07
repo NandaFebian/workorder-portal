@@ -16,6 +16,7 @@ import { GetUser } from 'src/common/decorators/get-user.decorator';
 import { AuthenticatedUser } from 'src/auth/interfaces/authenticated-user.interface';
 import { ResponseUtil } from 'src/common/utils/response.util';
 import { ServiceRequestStatus } from 'src/common/enums/service-request-status.enum';
+import { FormSubmissionBodyDto } from './dto/form-submission-body.dto';
 
 @Controller()
 @UseGuards(AuthGuard)
@@ -52,7 +53,7 @@ export class ServiceRequestPublicController {
   @HttpCode(HttpStatus.CREATED)
   async submitIntake(
     @Param('serviceId') serviceId: string,
-    @Body() body: any,
+    @Body() body: FormSubmissionBodyDto,
     @GetUser() user: AuthenticatedUser,
   ) {
     const data = await this.csrService.submitIntake(serviceId, user, body);
@@ -63,7 +64,7 @@ export class ServiceRequestPublicController {
   @HttpCode(HttpStatus.CREATED)
   async submitReview(
     @Param('id') id: string,
-    @Body() body: any,
+    @Body() body: FormSubmissionBodyDto,
     @GetUser() user: AuthenticatedUser,
   ) {
     const data = await this.csrService.submitReview(id, user, body);
